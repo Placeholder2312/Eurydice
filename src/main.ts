@@ -13,6 +13,8 @@ import {
   Save,
   SkipBack,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
   type IconNode,
 } from 'lucide';
@@ -36,6 +38,10 @@ const rewindBtn = $<HTMLButtonElement>('rewind');
 const back5Btn = $<HTMLButtonElement>('back5');
 const fwd5Btn = $<HTMLButtonElement>('fwd5');
 const micBtn = $<HTMLButtonElement>('mic');
+const guideVolume = $<HTMLInputElement>('guide-volume');
+const backingVolume = $<HTMLInputElement>('backing-volume');
+const guideMuteBtn = $<HTMLButtonElement>('guide-mute');
+const backingMuteBtn = $<HTMLButtonElement>('backing-mute');
 const presetsBtn = $<HTMLButtonElement>('presets-open');
 const sheet = $('presets');
 const presetsCloseBtn = $<HTMLButtonElement>('presets-close');
@@ -100,6 +106,120 @@ let audioTask: Promise<void> | null = null;
 let playPending = false;
 
 let presets: Preset[] = [];
+
+interface TrackSettings {
+  guideVolume: number;
+  backingVolume: number;
+  guideMuted: boolean;
+  backingMuted: boolean;
+}
+
+const DEFAULT_TRACK_SETTINGS: TrackSettings = {
+  guideVolume: 100,
+  backingVolume: 100,
+  guideMuted: false,
+  backingMuted: false,
+};
+
+let trackSettings: TrackSettings = { ...DEFAULT_TRACK_SETTINGS };
+let guideGain: GainNode | null = null;
+let backingGain: GainNode | null = null;
+
+function trackGainValue(track: 'guide' | 'backing'): number {
+  const volume = track === 'guide' ? trackSettings.guideVolume : trackSettings.backingVolume;
+  const muted = track === 'guide' ? trackSettings.guideMuted : trackSettings.backingMuted;
+  return muted ? 0 : Math.max(0, Math.min(1, volume / 100));
+}
+
+function ensureTrackGains(c: AudioContext) {
+  if (!guideGain) {
+    guideGain = c.createGain();
+    guideGain.gain.value = trackGainValue('guide');
+    guideGain.connect(c.destination);
+  }
+  if (!backingGain) {
+    backingGain = c.createGain();
+    backingGain.gain.value = trackGainValue('backing');
+    backingGain.connect(c.destination);
+  }
+}
+
+/** Ramps a track gain over ~20 ms so volume and mute changes do not click. */
+function applyTrackGain(track: 'guide' | 'backing', immediate = false) {
+  if (!ctx) return;
+  ensureTrackGains(ctx);
+  const gain = track === 'guide' ? guideGain : backingGain;
+  if (!gain) return;
+  const now = ctx.currentTime;
+  gain.gain.cancelScheduledValues(now);
+  if (immediate) {
+    gain.gain.setValueAtTime(trackGainValue(track), now);
+  } else {
+    gain.gain.setTargetAtTime(trackGainValue(track), now, 0.02);
+  }
+}
+
+function readVolume(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0, Math.min(100, Math.round(value)))
+    : 100;
+}
+
+/** Identity of the loaded song, so each guide/backing pair remembers its own mix. */
+function songSettingsKey(): string | null {
+  if (!guideName && !backingName) return null;
+  const guideDuration = guideBuffer ? guideBuffer.duration.toFixed(1) : '0';
+  const backingDuration = backingBuffer ? backingBuffer.duration.toFixed(1) : '0';
+  return `eurydice:mix:${guideName}|${guideDuration}|${backingName}|${backingDuration}`;
+}
+
+function loadTrackSettings() {
+  let next: TrackSettings = { ...DEFAULT_TRACK_SETTINGS };
+  const key = songSettingsKey();
+  if (key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<TrackSettings>;
+        next = {
+          guideVolume: readVolume(parsed.guideVolume),
+          backingVolume: readVolume(parsed.backingVolume),
+          guideMuted: parsed.guideMuted === true,
+          backingMuted: parsed.backingMuted === true,
+        };
+      }
+    } catch {
+      // Settings are a convenience; ignore unavailable or corrupt storage.
+    }
+  }
+  trackSettings = next;
+  syncMixerControls();
+  applyTrackGain('guide', true);
+  applyTrackGain('backing', true);
+}
+
+function saveTrackSettings() {
+  const key = songSettingsKey();
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(trackSettings));
+  } catch {
+    // Private mode or full storage: keep the in-memory setting.
+  }
+}
+
+function syncMixerControls() {
+  guideVolume.value = String(trackSettings.guideVolume);
+  backingVolume.value = String(trackSettings.backingVolume);
+  setIconRaw(guideMuteBtn, trackSettings.guideMuted ? VolumeX : Volume2);
+  setIconRaw(backingMuteBtn, trackSettings.backingMuted ? VolumeX : Volume2);
+  guideMuteBtn.setAttribute('aria-pressed', String(trackSettings.guideMuted));
+  backingMuteBtn.setAttribute('aria-pressed', String(trackSettings.backingMuted));
+  guideMuteBtn.setAttribute('aria-label', trackSettings.guideMuted ? 'Unmute guide' : 'Mute guide');
+  backingMuteBtn.setAttribute('aria-label', trackSettings.backingMuted ? 'Unmute backing' : 'Mute backing');
+  guideMuteBtn.classList.toggle('muted', trackSettings.guideMuted);
+  backingMuteBtn.classList.toggle('muted', trackSettings.backingMuted);
+}
 
 function songTime(): number {
   if (!playing || !ctx) return offset;
@@ -177,11 +297,15 @@ function startPlayback() {
     micPoints = micPoints.filter((p) => p.time < at);
     rebuildMicBars();
   }
-  for (const buffer of [guideBuffer, backingBuffer]) {
-    if (!buffer) continue;
+  ensureTrackGains(c);
+  for (const [buffer, gain] of [
+    [guideBuffer, guideGain],
+    [backingBuffer, backingGain],
+  ] as const) {
+    if (!buffer || !gain) continue;
     const src = c.createBufferSource();
     src.buffer = buffer;
-    src.connect(c.destination);
+    src.connect(gain);
     src.start(when, at);
     sources.push(src);
   }
@@ -273,6 +397,29 @@ fwd5Btn.addEventListener('click', () => seekBy(5));
 micBtn.addEventListener('click', () => {
   unlockAudio();
   void toggleMic();
+});
+
+guideVolume.addEventListener('input', () => {
+  trackSettings.guideVolume = readVolume(Number(guideVolume.value));
+  applyTrackGain('guide');
+  saveTrackSettings();
+});
+backingVolume.addEventListener('input', () => {
+  trackSettings.backingVolume = readVolume(Number(backingVolume.value));
+  applyTrackGain('backing');
+  saveTrackSettings();
+});
+guideMuteBtn.addEventListener('click', () => {
+  trackSettings.guideMuted = !trackSettings.guideMuted;
+  syncMixerControls();
+  applyTrackGain('guide');
+  saveTrackSettings();
+});
+backingMuteBtn.addEventListener('click', () => {
+  trackSettings.backingMuted = !trackSettings.backingMuted;
+  syncMixerControls();
+  applyTrackGain('backing');
+  saveTrackSettings();
 });
 
 window.addEventListener('keydown', (e) => {
@@ -431,6 +578,7 @@ async function setGuide(name: string, blob: Blob) {
     guideLabel.classList.remove('active');
     setStatus(`Could not analyze “${name}”. Try another audio file.`);
   }
+  loadTrackSettings();
   render();
 }
 
@@ -458,6 +606,7 @@ async function setBacking(name: string, blob: Blob) {
     backingLabel.classList.remove('active');
     setStatus(`Could not read “${name}”. Try another audio file.`);
   }
+  loadTrackSettings();
   render();
 }
 
@@ -667,5 +816,6 @@ function endDrag(e: PointerEvent) {
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
 
+syncMixerControls();
 updateControls();
 render();

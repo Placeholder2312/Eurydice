@@ -31,21 +31,43 @@
         <div id="status" class="status" role="status" hidden></div>
       </main>
       <footer id="bar">
-        <button id="rewind" class="icon-btn" type="button" aria-label="Rewind to start" title="Rewind to start">
-          <span class="ico"></span>
-        </button>
-        <button id="back5" class="icon-btn" type="button" aria-label="Back 5 seconds" title="Back 5 seconds">
-          <span class="ico"></span>
-        </button>
-        <button id="play" class="icon-btn play" type="button" aria-label="Play">
-          <span class="ico"></span>
-        </button>
-        <button id="fwd5" class="icon-btn" type="button" aria-label="Forward 5 seconds" title="Forward 5 seconds">
-          <span class="ico"></span>
-        </button>
-        <button id="mic" class="icon-btn mic" type="button" aria-label="Turn microphone on" aria-pressed="false">
-          <span class="ico"></span>
-        </button>
+        <div class="mixer">
+          <div class="mixer-track guide">
+            <button id="guide-mute" class="mixer-mute" type="button" aria-label="Mute guide" aria-pressed="false">
+              <span class="ico"></span>
+            </button>
+            <label class="mixer-level">
+              <span class="mixer-name">Guide</span>
+              <input id="guide-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Guide volume" />
+            </label>
+          </div>
+          <div class="mixer-track backing">
+            <button id="backing-mute" class="mixer-mute" type="button" aria-label="Mute backing" aria-pressed="false">
+              <span class="ico"></span>
+            </button>
+            <label class="mixer-level">
+              <span class="mixer-name">Backing</span>
+              <input id="backing-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Backing volume" />
+            </label>
+          </div>
+        </div>
+        <div class="transport">
+          <button id="rewind" class="icon-btn" type="button" aria-label="Rewind to start" title="Rewind to start">
+            <span class="ico"></span>
+          </button>
+          <button id="back5" class="icon-btn" type="button" aria-label="Back 5 seconds" title="Back 5 seconds">
+            <span class="ico"></span>
+          </button>
+          <button id="play" class="icon-btn play" type="button" aria-label="Play">
+            <span class="ico"></span>
+          </button>
+          <button id="fwd5" class="icon-btn" type="button" aria-label="Forward 5 seconds" title="Forward 5 seconds">
+            <span class="ico"></span>
+          </button>
+          <button id="mic" class="icon-btn mic" type="button" aria-label="Turn microphone on" aria-pressed="false">
+            <span class="ico"></span>
+          </button>
+        </div>
       </footer>
       <section id="presets" class="sheet" hidden aria-label="Presets">
         <div class="sheet-head">
