@@ -20,6 +20,13 @@ const ORANGE = '#f08a1c';
 const CYAN = '#38bdf8';
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 
+/** Pixels per second of song time, matching the drawing scale. */
+export function pixelsPerSecond(canvas: HTMLCanvasElement): number {
+  const w = canvas.clientWidth;
+  const gutter = Math.min(GUTTER, w * 0.16);
+  return (w - gutter) / VISIBLE_SECONDS;
+}
+
 export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;

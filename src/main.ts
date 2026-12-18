@@ -1,6 +1,7 @@
 import './style.css';
 import {
   createElement as icon,
+  FastForward,
   FileAudio,
   FolderOpen,
   Mic,
@@ -8,6 +9,7 @@ import {
   Music,
   Pause,
   Play,
+  Rewind,
   Save,
   SkipBack,
   Trash2,
@@ -15,7 +17,7 @@ import {
   type IconNode,
 } from 'lucide';
 import { analyzeGuide, decodeMp3, type Analysis } from './audio';
-import { drawRoll, type MicPoint } from './graph';
+import { drawRoll, pixelsPerSecond, type MicPoint } from './graph';
 import { addPreset, listPresets, removePreset, type Preset } from './presets';
 import pitchWorkletUrl from './pitch-worklet?worker&url';
 
@@ -31,6 +33,8 @@ const guideLabel = $('guide-label');
 const backingLabel = $('backing-label');
 const playBtn = $<HTMLButtonElement>('play');
 const rewindBtn = $<HTMLButtonElement>('rewind');
+const back5Btn = $<HTMLButtonElement>('back5');
+const fwd5Btn = $<HTMLButtonElement>('fwd5');
 const micBtn = $<HTMLButtonElement>('mic');
 const presetsBtn = $<HTMLButtonElement>('presets-open');
 const sheet = $('presets');
@@ -46,6 +50,8 @@ presetsBtn.prepend(icon(FolderOpen));
 presetsCloseBtn.querySelector('.ico')?.append(icon(X));
 presetSaveBtn.querySelector('.ico')?.append(icon(Save));
 setIconRaw(rewindBtn, SkipBack);
+setIconRaw(back5Btn, Rewind);
+setIconRaw(fwd5Btn, FastForward);
 
 function setIconRaw(btn: HTMLButtonElement, node: IconNode) {
   const holder = btn.querySelector('.ico');
@@ -89,6 +95,9 @@ let micNode: AudioWorkletNode | null = null;
 let micMute: GainNode | null = null;
 let micPoints: MicPoint[] = [];
 
+let audioTask: Promise<void> | null = null;
+let playPending = false;
+
 let presets: Preset[] = [];
 
 function songTime(): number {
@@ -105,6 +114,18 @@ function render() {
   drawRoll(canvas, { analysis, currentTime: songTime(), mic: micPoints });
 }
 
+let renderQueued = false;
+
+/** Redraw on the next frame; used for every paused-state change (seeks, resize, resume). */
+function requestRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    render();
+  });
+}
+
 function updateControls() {
   setIconRaw(playBtn, playing ? Pause : Play);
   playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -114,9 +135,14 @@ function updateControls() {
   micBtn.classList.toggle('mic-on', micOn);
 }
 
-new ResizeObserver(render).observe(stage);
-window.addEventListener('resize', render);
-window.addEventListener('orientationchange', render);
+new ResizeObserver(() => requestRender()).observe(stage);
+window.addEventListener('resize', requestRender);
+window.addEventListener('orientationchange', requestRender);
+window.addEventListener('pageshow', requestRender);
+// Browsers may discard a canvas backing store while the tab is hidden; repaint on return.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) requestRender();
+});
 
 function stopSources() {
   for (const s of sources) {
@@ -138,8 +164,10 @@ function startPlayback() {
   const when = c.currentTime + 0.08;
   startedAt = when;
   playing = true;
-  micPoints = [];
+  drag = null;
   const at = offset;
+  // A new take replaces the stored live frames from its starting point onward.
+  if (micPoints.length > 0) micPoints = micPoints.filter((p) => p.time < at);
   for (const buffer of [guideBuffer, backingBuffer]) {
     if (!buffer) continue;
     const src = c.createBufferSource();
@@ -157,7 +185,6 @@ function pause() {
   offset = songTime();
   stopSources();
   playing = false;
-  micPoints = [];
   updateControls();
   render();
 }
@@ -166,7 +193,6 @@ function finish() {
   stopSources();
   playing = false;
   offset = 0;
-  micPoints = [];
   updateControls();
 }
 
@@ -194,7 +220,6 @@ function rewind() {
   stopSources();
   playing = false;
   offset = 0;
-  micPoints = [];
   updateControls();
   if (wasPlaying) startPlayback();
   else render();
@@ -205,21 +230,36 @@ async function togglePlay() {
     pause();
     return;
   }
-  if (!guideBuffer && !backingBuffer) {
+  if (playPending) return;
+  if (!guideBuffer && !backingBuffer && !audioTask) {
     setStatus('Pick a guide MP3 first.');
     return;
   }
-  const c = getCtx();
+  playPending = true;
   try {
-    await c.resume();
-  } catch {
-    // keep going; playback will stay silent until the browser allows audio
+    // Resume inside the gesture, then wait for any decode/analysis in flight so the
+    // first take includes the guide instead of starting with the backing alone.
+    const c = getCtx();
+    const resuming = c.resume().catch(() => {
+      // keep going; playback will stay silent until the browser allows audio
+    });
+    if (audioTask) await audioTask;
+    await resuming;
+    if (playing) return;
+    if (!guideBuffer && !backingBuffer) {
+      setStatus('Pick a guide MP3 first.');
+      return;
+    }
+    startPlayback();
+  } finally {
+    playPending = false;
   }
-  startPlayback();
 }
 
 playBtn.addEventListener('click', () => void togglePlay());
 rewindBtn.addEventListener('click', rewind);
+back5Btn.addEventListener('click', () => seekBy(-5));
+fwd5Btn.addEventListener('click', () => seekBy(5));
 micBtn.addEventListener('click', () => {
   unlockAudio();
   void toggleMic();
@@ -236,15 +276,18 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'Home') {
     e.preventDefault();
     rewind();
+  } else if (e.code === 'ArrowLeft') {
+    e.preventDefault();
+    seekBy(-5);
+  } else if (e.code === 'ArrowRight') {
+    e.preventDefault();
+    seekBy(5);
   }
 });
 
 function onMicMessage(midi: number) {
   if (!playing) return;
-  const now = songTime();
-  micPoints.push({ time: now, midi });
-  const cutoff = now - 5;
-  while (micPoints.length > 0 && micPoints[0].time < cutoff) micPoints.shift();
+  micPoints.push({ time: songTime(), midi });
 }
 
 async function startMic() {
@@ -328,7 +371,6 @@ function stopMic() {
   micStream?.getTracks().forEach((t) => t.stop());
   micStream = null;
   micOn = false;
-  micPoints = [];
   updateControls();
   render();
 }
@@ -401,12 +443,23 @@ async function setBacking(name: string, blob: Blob) {
   render();
 }
 
+function trackAudio(p: Promise<void>) {
+  const done = p.then(
+    () => {},
+    () => {},
+  );
+  audioTask = done;
+  void done.then(() => {
+    if (audioTask === done) audioTask = null;
+  });
+}
+
 guideInput.addEventListener('change', () => {
   const file = guideInput.files?.[0];
   guideInput.value = '';
   if (!file) return;
   unlockAudio();
-  void setGuide(file.name, file);
+  trackAudio(setGuide(file.name, file));
 });
 
 backingInput.addEventListener('change', () => {
@@ -414,7 +467,7 @@ backingInput.addEventListener('change', () => {
   backingInput.value = '';
   if (!file) return;
   unlockAudio();
-  void setBacking(file.name, file);
+  trackAudio(setBacking(file.name, file));
 });
 
 function presetMessage(text: string) {
@@ -537,8 +590,12 @@ async function deletePreset(preset: Preset) {
 async function loadPreset(preset: Preset) {
   closePresets();
   stopPlayback();
-  await setBacking(preset.backingName, preset.backing);
-  await setGuide(preset.guideName, preset.guide);
+  trackAudio(
+    (async () => {
+      await setBacking(preset.backingName, preset.backing);
+      await setGuide(preset.guideName, preset.guide);
+    })(),
+  );
 }
 
 presetsBtn.addEventListener('click', openPresets);
@@ -550,6 +607,47 @@ presetNameInput.addEventListener('keydown', (e) => {
     void savePreset();
   }
 });
+
+function clampTime(t: number): number {
+  return Math.max(0, Math.min(duration, t));
+}
+
+function seekBy(delta: number) {
+  if (duration <= 0) return;
+  const next = clampTime(offset + delta);
+  if (next === offset) return;
+  offset = next;
+  if (playing) startPlayback();
+  else requestRender();
+}
+
+let drag: { id: number; startX: number; startTime: number } | null = null;
+
+// While paused, dragging horizontally scrubs: the graph moves under the fixed playhead.
+canvas.addEventListener('pointerdown', (e) => {
+  if (playing || e.button !== 0 || duration <= 0) return;
+  drag = { id: e.pointerId, startX: e.clientX, startTime: offset };
+  canvas.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag || drag.id !== e.pointerId) return;
+  const pps = pixelsPerSecond(canvas);
+  if (pps <= 0) return;
+  const next = clampTime(drag.startTime - (e.clientX - drag.startX) / pps);
+  if (next === offset) return;
+  offset = next;
+  requestRender();
+});
+
+function endDrag(e: PointerEvent) {
+  if (!drag || drag.id !== e.pointerId) return;
+  drag = null;
+  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+}
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
 
 updateControls();
 render();
