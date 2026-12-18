@@ -18,10 +18,14 @@
           <span>Backing</span>
           <input id="backing-input" type="file" accept="audio/*" aria-label="Backing instrumental MP3" />
         </label>
+        <button class="pill" id="presets-open" type="button" title="Presets">
+          <span>Presets</span>
+        </button>
       </header>
       <main id="stage">
         <canvas id="roll" aria-label="Pitch guide graph"></canvas>
         <div id="hint" class="hint">Pick a vocals-only MP3 and a backing track to start.</div>
+        <div class="notice">Use headphones.</div>
         <div id="status" class="status" role="status" hidden></div>
       </main>
       <footer id="bar">
@@ -31,7 +35,27 @@
         <button id="play" class="icon-btn play" type="button" aria-label="Play">
           <span class="ico"></span>
         </button>
+        <button id="mic" class="icon-btn mic" type="button" aria-label="Turn microphone on" aria-pressed="false">
+          <span class="ico"></span>
+        </button>
       </footer>
+      <section id="presets" class="sheet" hidden aria-label="Presets">
+        <div class="sheet-head">
+          <h2>Presets</h2>
+          <button id="presets-close" class="icon-btn" type="button" aria-label="Close presets">
+            <span class="ico"></span>
+          </button>
+        </div>
+        <p class="sheet-note">Presets are stored only in this browser.</p>
+        <div class="save-row">
+          <input id="preset-name" type="text" maxlength="60" placeholder="Preset name" aria-label="Preset name" autocomplete="off" />
+          <button id="preset-save" class="btn primary" type="button">
+            <span class="ico"></span>Save
+          </button>
+        </div>
+        <p id="preset-msg" class="sheet-msg" role="status" hidden></p>
+        <ul id="preset-list" class="preset-list"></ul>
+      </section>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

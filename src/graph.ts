@@ -45,19 +45,41 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
   const rowH = h / span;
   let lo = NOTE_MIN;
   if (span < TOTAL_SEMITONES) {
-    let center = 60; // C4 when there is no guide yet
-    const notes = state.analysis?.notes;
-    if (notes && notes.length > 0) {
-      let mn = Infinity;
-      let mx = -Infinity;
+    // Pick the pitch window that shows the most guide time, preferring a centred one on ties.
+    const notes = state.analysis?.notes ?? [];
+    if (notes.length > 0) {
+      const weights = new Float64Array(TOTAL_SEMITONES);
+      let totalW = 0;
+      let weighted = 0;
       for (const n of notes) {
-        if (n.midi < mn) mn = n.midi;
-        if (n.midi > mx) mx = n.midi;
+        const idx = Math.max(0, Math.min(TOTAL_SEMITONES - 1, n.midi - NOTE_MIN));
+        const w = Math.max(0.05, n.end - n.start);
+        weights[idx] += w;
+        totalW += w;
+        weighted += w * idx;
       }
-      center = (mn + mx) / 2;
+      const target = totalW > 0 ? weighted / totalW : TOTAL_SEMITONES / 2;
+      const maxLo = NOTE_MAX - span + 1;
+      let bestLo = NOTE_MIN;
+      let bestW = -1;
+      let bestDist = Infinity;
+      let win = 0;
+      for (let i = 0; i < span; i++) win += weights[i];
+      for (let candidate = NOTE_MIN; candidate <= maxLo; candidate++) {
+        const idx = candidate - NOTE_MIN;
+        if (idx > 0) win += weights[idx + span - 1] - weights[idx - 1];
+        const dist = Math.abs(idx - (target - span / 2));
+        if (win > bestW + 1e-9 || (Math.abs(win - bestW) <= 1e-9 && dist < bestDist)) {
+          bestW = win;
+          bestLo = candidate;
+          bestDist = dist;
+        }
+      }
+      lo = bestLo;
+    } else {
+      lo = Math.round(60 - span / 2);
+      lo = Math.max(NOTE_MIN, Math.min(NOTE_MAX - span + 1, lo));
     }
-    lo = Math.round(center - span / 2);
-    lo = Math.max(NOTE_MIN, Math.min(NOTE_MAX - span + 1, lo));
   }
   const hi = lo + span - 1;
 
