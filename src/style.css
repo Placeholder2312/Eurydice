@@ -188,6 +188,91 @@ footer {
   background: var(--panel);
 }
 
+.more-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  animation: controls-in 0.18s ease-out;
+}
+
+@keyframes controls-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.controls-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.controls-toggle:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+}
+
+.controls-toggle:active {
+  background: var(--panel-2);
+}
+
+.controls-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.controls-toggle[aria-expanded='true'] {
+  color: var(--text);
+}
+
+.controls-toggle .ico,
+.controls-toggle .chev {
+  display: inline-flex;
+  flex: none;
+}
+
+.controls-toggle svg {
+  width: 16px;
+  height: 16px;
+}
+
+.controls-toggle .chev {
+  transition: transform 0.18s ease;
+}
+
+.controls-toggle[aria-expanded='true'] .chev {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more-controls {
+    animation: none;
+  }
+
+  .controls-toggle .chev {
+    transition: none;
+  }
+}
+
 .mixer {
   display: flex;
   gap: 8px;

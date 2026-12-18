@@ -1,6 +1,7 @@
 import './style.css';
 import {
   createElement as icon,
+  ChevronDown,
   Eraser,
   FastForward,
   FileAudio,
@@ -18,6 +19,7 @@ import {
   Rewind,
   Save,
   SkipBack,
+  SlidersHorizontal,
   Trash2,
   Volume2,
   VolumeX,
@@ -57,6 +59,8 @@ const loopABtn = $<HTMLButtonElement>('loop-a');
 const loopBBtn = $<HTMLButtonElement>('loop-b');
 const loopToggleBtn = $<HTMLButtonElement>('loop-toggle');
 const loopClearBtn = $<HTMLButtonElement>('loop-clear');
+const controlsToggle = $<HTMLButtonElement>('controls-toggle');
+const moreControls = $('more-controls');
 const presetsBtn = $<HTMLButtonElement>('presets-open');
 const sheet = $('presets');
 const presetsCloseBtn = $<HTMLButtonElement>('presets-close');
@@ -78,6 +82,8 @@ setIconRaw(keyUpBtn, Plus);
 loopABtn.querySelector('.ico')?.append(icon(Flag));
 loopBBtn.querySelector('.ico')?.append(icon(Flag));
 loopClearBtn.querySelector('.ico')?.append(icon(Eraser));
+controlsToggle.querySelector('.ico')?.append(icon(SlidersHorizontal));
+controlsToggle.querySelector('.chev')?.append(icon(ChevronDown));
 
 function setIconRaw(btn: HTMLButtonElement, node: IconNode) {
   const holder = btn.querySelector('.ico');
@@ -799,6 +805,11 @@ loopABtn.addEventListener('click', setLoopA);
 loopBBtn.addEventListener('click', setLoopB);
 loopToggleBtn.addEventListener('click', toggleLoop);
 loopClearBtn.addEventListener('click', clearLoop);
+controlsToggle.addEventListener('click', () => {
+  const expanded = moreControls.hidden;
+  moreControls.hidden = !expanded;
+  controlsToggle.setAttribute('aria-expanded', String(expanded));
+});
 
 window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement | null;
