@@ -38,12 +38,18 @@ export interface RollState {
   currentTime: number;
   mic?: MicPoint[];
   micBars?: MicBar[];
+  /** Semitones the guide is shifted by; applied when drawing, not to stored analysis. */
+  keyShift?: number;
 }
 
 const GUTTER = 46;
 const PLAYHEAD = 0.32;
 const VISIBLE_SECONDS = 8;
 const TOTAL_SEMITONES = NOTE_MAX - NOTE_MIN + 1;
+const MAX_KEY_SHIFT = 12;
+// Shifted guide pitch frames can sit half a semitone beyond the analysed range.
+const GRAPH_NOTE_MIN = NOTE_MIN - MAX_KEY_SHIFT - 1;
+const GRAPH_NOTE_MAX = NOTE_MAX + MAX_KEY_SHIFT + 1;
 const ORANGE = '#f08a1c';
 const CYAN = '#38bdf8';
 const CYAN_BLOCK = 'rgba(56, 189, 248, 0.6)';
@@ -77,13 +83,15 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
 
   // Visible pitch range shrinks with canvas height so each label stays readable.
   // At the default tall portrait size this is C2-C6 (all 49 semitones).
-  const span = Math.max(12, Math.min(TOTAL_SEMITONES, Math.floor(h / 14)));
-  const rowH = h / span;
+  const notes = state.analysis?.notes ?? [];
+  const keyShift = Math.max(-MAX_KEY_SHIFT, Math.min(MAX_KEY_SHIFT, Math.round(state.keyShift ?? 0)));
+  const baseSpan = Math.max(12, Math.min(TOTAL_SEMITONES, Math.floor(h / 14)));
+  let span = baseSpan;
   let lo = NOTE_MIN;
-  if (span < TOTAL_SEMITONES) {
-    // Pick the pitch window that shows the most guide time, preferring a centred one on ties.
-    const notes = state.analysis?.notes ?? [];
-    if (notes.length > 0) {
+
+  if (keyShift === 0) {
+    if (span < TOTAL_SEMITONES && notes.length > 0) {
+      // Pick the pitch window that shows the most guide time, preferring a centred one on ties.
       const weights = new Float64Array(TOTAL_SEMITONES);
       let totalW = 0;
       let weighted = 0;
@@ -112,11 +120,46 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
         }
       }
       lo = bestLo;
+    } else if (span < TOTAL_SEMITONES) {
+      lo = Math.round(60 - span / 2);
+      lo = Math.max(NOTE_MIN, Math.min(NOTE_MAX - span + 1, lo));
+    }
+  } else {
+    // Shifted guide notes may leave the original C2-C6 window; include all of them
+    // and extend the range when the shift pushes them past its edges.
+    let gMin = Infinity;
+    let gMax = -Infinity;
+    let totalW = 0;
+    let weighted = 0;
+    for (const n of notes) {
+      const midi = n.midi + keyShift;
+      const w = Math.max(0.05, n.end - n.start);
+      totalW += w;
+      weighted += midi * w;
+      gMin = Math.min(gMin, Math.floor(midi));
+      gMax = Math.max(gMax, Math.ceil(midi));
+      for (const p of n.curve) {
+        const shifted = p.midi + keyShift;
+        gMin = Math.min(gMin, Math.floor(shifted));
+        gMax = Math.max(gMax, Math.ceil(shifted));
+      }
+    }
+    if (notes.length > 0 && Number.isFinite(gMin) && Number.isFinite(gMax)) {
+      gMin = Math.max(GRAPH_NOTE_MIN, gMin);
+      gMax = Math.min(GRAPH_NOTE_MAX, gMax);
+      const needSpan = gMax - gMin + 1;
+      span = Math.min(GRAPH_NOTE_MAX - GRAPH_NOTE_MIN + 1, Math.max(baseSpan, needSpan));
+      const target = totalW > 0 ? weighted / totalW : (gMin + gMax) / 2;
+      const minLo = Math.max(GRAPH_NOTE_MIN, gMax - span + 1);
+      const maxLo = Math.min(gMin, GRAPH_NOTE_MAX - span + 1);
+      const centred = Math.round(target - (span - 1) / 2);
+      lo = Math.max(minLo, Math.min(maxLo, centred));
     } else {
       lo = Math.round(60 - span / 2);
       lo = Math.max(NOTE_MIN, Math.min(NOTE_MAX - span + 1, lo));
     }
   }
+  const rowH = h / span;
   const hi = lo + span - 1;
 
   const playheadX = gutter + graphW * PLAYHEAD;
@@ -163,14 +206,15 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
   ctx.lineCap = 'round';
   const barH = Math.max(3, rowH * 0.72);
   const barRadius = Math.min(3, rowH * 0.2);
-  const paintBlocks = (blocks: NoteBlock[], fill: string, line: string, lineWidth: number) => {
+  const paintBlocks = (blocks: NoteBlock[], fill: string, line: string, lineWidth: number, shift: number) => {
     for (const block of blocks) {
       if (block.start > tMax) break;
-      if (block.end < tMin || block.midi < lo || block.midi > hi) continue;
+      const midi = block.midi + shift;
+      if (block.end < tMin || midi < lo || midi > hi) continue;
 
       const x1 = Math.max(gutter - 4, xOf(block.start));
       const x2 = Math.min(w + 4, xOf(block.end));
-      const yc = yOf(block.midi);
+      const yc = yOf(midi);
       ctx.fillStyle = fill;
       ctx.beginPath();
       ctx.roundRect(x1, yc - barH / 2, Math.max(1, x2 - x1), barH, barRadius);
@@ -183,7 +227,7 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
       for (const p of block.curve) {
         if (p.time < tMin - 0.2 || p.time > tMax + 0.2) continue;
         const px = xOf(p.time);
-        const py = yOf(p.midi);
+        const py = yOf(p.midi + shift);
         if (!started) {
           ctx.moveTo(px, py);
           started = true;
@@ -195,7 +239,7 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
     }
   };
 
-  paintBlocks(state.analysis?.notes ?? [], ORANGE, '#fff4e0', 2);
+  paintBlocks(notes, ORANGE, '#fff4e0', 2, keyShift);
 
   // Live mic bars: one rounded bar per frame's stored semitone row, never regrouped.
   ctx.fillStyle = CYAN_BLOCK;

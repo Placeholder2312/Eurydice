@@ -6,8 +6,10 @@ import {
   FolderOpen,
   Mic,
   MicOff,
+  Minus,
   Music,
   Pause,
+  Plus,
   Play,
   Rewind,
   Save,
@@ -18,6 +20,7 @@ import {
   X,
   type IconNode,
 } from 'lucide';
+import SignalsmithStretch, { type StretchNode, type StretchSchedule } from 'signalsmith-stretch';
 import { analyzeGuide, decodeMp3, type Analysis } from './audio';
 import { appendMicBar, drawRoll, pixelsPerSecond, type MicBar, type MicPoint } from './graph';
 import { addPreset, listPresets, removePreset, type Preset } from './presets';
@@ -42,6 +45,10 @@ const guideVolume = $<HTMLInputElement>('guide-volume');
 const backingVolume = $<HTMLInputElement>('backing-volume');
 const guideMuteBtn = $<HTMLButtonElement>('guide-mute');
 const backingMuteBtn = $<HTMLButtonElement>('backing-mute');
+const keyDownBtn = $<HTMLButtonElement>('key-down');
+const keyUpBtn = $<HTMLButtonElement>('key-up');
+const keyResetBtn = $<HTMLButtonElement>('key-reset');
+const keyValue = $<HTMLOutputElement>('key-value');
 const presetsBtn = $<HTMLButtonElement>('presets-open');
 const sheet = $('presets');
 const presetsCloseBtn = $<HTMLButtonElement>('presets-close');
@@ -58,6 +65,8 @@ presetSaveBtn.querySelector('.ico')?.append(icon(Save));
 setIconRaw(rewindBtn, SkipBack);
 setIconRaw(back5Btn, Rewind);
 setIconRaw(fwd5Btn, FastForward);
+setIconRaw(keyDownBtn, Minus);
+setIconRaw(keyUpBtn, Plus);
 
 function setIconRaw(btn: HTMLButtonElement, node: IconNode) {
   const holder = btn.querySelector('.ico');
@@ -89,8 +98,23 @@ let duration = 0;
 let offset = 0; // song position at last pause / seek
 let startedAt = 0; // AudioContext time that corresponds to `offset`
 let playing = false;
-let sources: AudioBufferSourceNode[] = [];
 let raf = 0;
+
+const CLOCK_UPDATE_SECONDS = 0.02;
+const MAX_KEY_SHIFT = 12;
+
+interface StretchTrack {
+  node: StretchNode;
+  latency: number;
+  /** Schedule calls still waiting for their echo, so their time updates are ignored. */
+  pending: number;
+}
+
+let guideTrack: StretchTrack | null = null;
+let backingTrack: StretchTrack | null = null;
+let clockTrack: StretchTrack | null = null;
+let clockSong = 0;
+let clockAt = 0;
 
 let micOn = false;
 let micBusy = false;
@@ -112,6 +136,7 @@ interface TrackSettings {
   backingVolume: number;
   guideMuted: boolean;
   backingMuted: boolean;
+  keyShift: number;
 }
 
 const DEFAULT_TRACK_SETTINGS: TrackSettings = {
@@ -119,6 +144,7 @@ const DEFAULT_TRACK_SETTINGS: TrackSettings = {
   backingVolume: 100,
   guideMuted: false,
   backingMuted: false,
+  keyShift: 0,
 };
 
 let trackSettings: TrackSettings = { ...DEFAULT_TRACK_SETTINGS };
@@ -165,6 +191,12 @@ function readVolume(value: unknown): number {
     : 100;
 }
 
+function readKeyShift(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(-MAX_KEY_SHIFT, Math.min(MAX_KEY_SHIFT, Math.round(value)))
+    : 0;
+}
+
 /** Identity of the loaded song, so each guide/backing pair remembers its own mix. */
 function songSettingsKey(): string | null {
   if (!guideName && !backingName) return null;
@@ -186,6 +218,7 @@ function loadTrackSettings() {
           backingVolume: readVolume(parsed.backingVolume),
           guideMuted: parsed.guideMuted === true,
           backingMuted: parsed.backingMuted === true,
+          keyShift: readKeyShift(parsed.keyShift),
         };
       }
     } catch {
@@ -194,6 +227,7 @@ function loadTrackSettings() {
   }
   trackSettings = next;
   syncMixerControls();
+  syncKeyControls();
   applyTrackGain('guide', true);
   applyTrackGain('backing', true);
 }
@@ -221,9 +255,73 @@ function syncMixerControls() {
   backingMuteBtn.classList.toggle('muted', trackSettings.backingMuted);
 }
 
+function syncKeyControls() {
+  const key = trackSettings.keyShift;
+  keyValue.textContent = key > 0 ? `+${key}` : String(key);
+  keyDownBtn.disabled = key <= -MAX_KEY_SHIFT;
+  keyUpBtn.disabled = key >= MAX_KEY_SHIFT;
+  keyResetBtn.disabled = key === 0;
+}
+
+function formantFor(kind: 'guide' | 'backing'): Pick<StretchSchedule, 'formantCompensation' | 'formantBaseHz'> {
+  return kind === 'guide'
+    ? { formantCompensation: true, formantBaseHz: 0 }
+    : { formantCompensation: false, formantBaseHz: 0 };
+}
+
+function scheduleTrack(track: StretchTrack, change: StretchSchedule) {
+  track.pending++;
+  void track.node
+    .schedule(change)
+    .catch((err) => console.error(err))
+    .finally(() => {
+      track.pending = Math.max(0, track.pending - 1);
+    });
+}
+
+/** Applies a key change to the playing nodes without restarting playback. */
+function scheduleKeyChange() {
+  if (!ctx) return;
+  const output = Math.max(ctx.currentTime + 0.03, startedAt + 0.02);
+  for (const [kind, track] of [
+    ['guide', guideTrack],
+    ['backing', backingTrack],
+  ] as const) {
+    if (!track) continue;
+    scheduleTrack(track, {
+      output,
+      semitones: trackSettings.keyShift,
+      ...formantFor(kind),
+    });
+  }
+}
+
+function setKeyShift(next: number) {
+  const key = readKeyShift(next);
+  if (key === trackSettings.keyShift) return;
+  trackSettings.keyShift = key;
+  syncKeyControls();
+  if (playing) scheduleKeyChange();
+  saveTrackSettings();
+  if (!playing) requestRender();
+}
+
+function onNodeTime(track: StretchTrack, value: number) {
+  if (!playing || !ctx) return;
+  if (track !== clockTrack || track.pending > 0) return;
+  const song = value - track.latency;
+  if (!Number.isFinite(song)) return;
+  if (ctx.currentTime < startedAt - 0.02) return;
+  // Ignore pre-roll reports and stale schedule echoes before the node has started.
+  if (song < offset - 0.05 || song < clockSong - 0.2) return;
+  clockSong = Math.max(offset, Math.min(duration, song));
+  clockAt = ctx.currentTime;
+}
+
 function songTime(): number {
   if (!playing || !ctx) return offset;
-  return Math.max(0, Math.min(duration, ctx.currentTime - startedAt + offset));
+  const elapsed = Math.max(0, ctx.currentTime - clockAt);
+  return Math.max(0, Math.min(duration, clockSong + elapsed));
 }
 
 function setStatus(text: string) {
@@ -232,7 +330,13 @@ function setStatus(text: string) {
 }
 
 function render() {
-  drawRoll(canvas, { analysis, currentTime: songTime(), mic: micPoints, micBars });
+  drawRoll(canvas, {
+    analysis,
+    currentTime: songTime(),
+    mic: micPoints,
+    micBars,
+    keyShift: trackSettings.keyShift,
+  });
 }
 
 function rebuildMicBars() {
@@ -270,23 +374,82 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) requestRender();
 });
 
-function stopSources() {
-  for (const s of sources) {
+function disposeTrack(track: StretchTrack | null) {
+  if (!track) return;
+  try {
+    void track.node.stop().catch(() => {});
+  } catch {
+    // already stopped
+  }
+  try {
+    track.node.disconnect();
+  } catch {
+    // already disconnected
+  }
+  try {
+    void track.node.dropBuffers().catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+async function createStretchTrack(kind: 'guide' | 'backing', buffer: AudioBuffer): Promise<StretchTrack> {
+  const c = getCtx();
+  ensureTrackGains(c);
+  const node = await SignalsmithStretch(c);
+  let connected = false;
+  try {
+    const track: StretchTrack = { node, latency: 0, pending: 0 };
+    track.latency = await node.latency();
+    const channels: Float32Array[] = [];
+    for (let ch = 0; ch < buffer.numberOfChannels; ch++) channels.push(buffer.getChannelData(ch));
+    await node.addBuffers(channels);
+    const gain = kind === 'guide' ? guideGain : backingGain;
+    if (!gain) throw new Error('Track gain is unavailable');
+    node.connect(gain);
+    connected = true;
+    await node.setUpdateInterval(CLOCK_UPDATE_SECONDS, (value) => onNodeTime(track, value));
+    return track;
+  } catch (err) {
+    if (!connected) {
+      try {
+        node.disconnect();
+      } catch {
+        // already disconnected
+      }
+    }
     try {
-      s.stop();
+      void node.stop().catch(() => {});
     } catch {
       // already stopped
     }
-    s.disconnect();
+    try {
+      void node.dropBuffers().catch(() => {});
+    } catch {
+      // ignore
+    }
+    throw err;
   }
-  sources = [];
+}
+
+function stopTracks() {
+  for (const track of [guideTrack, backingTrack]) {
+    if (!track) continue;
+    track.pending++;
+    void track.node
+      .stop()
+      .catch(() => {})
+      .finally(() => {
+        track.pending = Math.max(0, track.pending - 1);
+      });
+  }
 }
 
 function startPlayback() {
-  if (!guideBuffer && !backingBuffer) return;
+  if (!guideTrack && !backingTrack) return;
   const c = getCtx();
   if (offset >= duration - 0.03) offset = 0;
-  stopSources();
+  stopTracks();
   const when = c.currentTime + 0.08;
   startedAt = when;
   playing = true;
@@ -297,17 +460,22 @@ function startPlayback() {
     micPoints = micPoints.filter((p) => p.time < at);
     rebuildMicBars();
   }
-  ensureTrackGains(c);
-  for (const [buffer, gain] of [
-    [guideBuffer, guideGain],
-    [backingBuffer, backingGain],
+  clockTrack = guideTrack ?? backingTrack;
+  clockSong = at;
+  clockAt = when;
+  for (const [kind, track] of [
+    ['guide', guideTrack],
+    ['backing', backingTrack],
   ] as const) {
-    if (!buffer || !gain) continue;
-    const src = c.createBufferSource();
-    src.buffer = buffer;
-    src.connect(gain);
-    src.start(when, at);
-    sources.push(src);
+    if (!track) continue;
+    scheduleTrack(track, {
+      active: true,
+      output: when,
+      input: at,
+      rate: 1,
+      semitones: trackSettings.keyShift,
+      ...formantFor(kind),
+    });
   }
   updateControls();
   startLoop();
@@ -316,14 +484,14 @@ function startPlayback() {
 function pause() {
   if (!playing) return;
   offset = songTime();
-  stopSources();
+  stopTracks();
   playing = false;
   updateControls();
   render();
 }
 
 function finish() {
-  stopSources();
+  stopTracks();
   playing = false;
   offset = 0;
   updateControls();
@@ -341,7 +509,7 @@ function startLoop() {
 }
 
 function stopPlayback() {
-  stopSources();
+  stopTracks();
   playing = false;
   offset = 0;
   micPoints = [];
@@ -351,7 +519,7 @@ function stopPlayback() {
 
 function rewind() {
   const wasPlaying = playing;
-  stopSources();
+  stopTracks();
   playing = false;
   offset = 0;
   updateControls();
@@ -421,6 +589,9 @@ backingMuteBtn.addEventListener('click', () => {
   applyTrackGain('backing');
   saveTrackSettings();
 });
+keyDownBtn.addEventListener('click', () => setKeyShift(trackSettings.keyShift - 1));
+keyUpBtn.addEventListener('click', () => setKeyShift(trackSettings.keyShift + 1));
+keyResetBtn.addEventListener('click', () => setKeyShift(0));
 
 window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement | null;
@@ -551,6 +722,8 @@ async function toggleMic() {
 
 async function setGuide(name: string, blob: Blob) {
   stopPlayback();
+  disposeTrack(guideTrack);
+  guideTrack = null;
   guideBuffer = null;
   analysis = null;
   guideName = '';
@@ -566,7 +739,13 @@ async function setGuide(name: string, blob: Blob) {
     if (job !== guideJob) return;
     const result = await analyzeGuide(buffer, () => job !== guideJob);
     if (!result || job !== guideJob) return;
+    const track = await createStretchTrack('guide', buffer);
+    if (job !== guideJob) {
+      disposeTrack(track);
+      return;
+    }
     guideBuffer = buffer;
+    guideTrack = track;
     analysis = result;
     guideName = name;
     guideBlob = blob;
@@ -584,6 +763,8 @@ async function setGuide(name: string, blob: Blob) {
 
 async function setBacking(name: string, blob: Blob) {
   stopPlayback();
+  disposeTrack(backingTrack);
+  backingTrack = null;
   backingBuffer = null;
   backingName = '';
   backingBlob = null;
@@ -595,7 +776,13 @@ async function setBacking(name: string, blob: Blob) {
   try {
     const buffer = await decodeMp3(getCtx(), await blob.arrayBuffer());
     if (job !== backingJob) return;
+    const track = await createStretchTrack('backing', buffer);
+    if (job !== backingJob) {
+      disposeTrack(track);
+      return;
+    }
     backingBuffer = buffer;
+    backingTrack = track;
     backingName = name;
     backingBlob = blob;
     duration = Math.max(guideBuffer?.duration ?? 0, buffer.duration);
@@ -817,5 +1004,6 @@ canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
 
 syncMixerControls();
+syncKeyControls();
 updateControls();
 render();

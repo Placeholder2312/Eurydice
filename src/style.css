@@ -273,6 +273,105 @@ footer {
   accent-color: var(--mic);
 }
 
+.key-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.key-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.key-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.key-btn:active:not(:disabled) {
+  background: var(--panel-2);
+}
+
+.key-btn:disabled,
+.key-reset:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.key-btn .ico {
+  display: inline-flex;
+}
+
+.key-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.key-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  min-width: 84px;
+}
+
+.key-name {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.key-value {
+  min-width: 28px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.key-reset {
+  flex: none;
+  min-width: 48px;
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.key-reset:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text) 18%, var(--line));
+}
+
+.key-reset:active:not(:disabled) {
+  background: var(--panel);
+}
+
+.key-btn:focus-visible,
+.key-reset:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .transport {
   display: flex;
   align-items: center;
