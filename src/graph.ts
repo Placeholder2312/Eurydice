@@ -33,6 +33,15 @@ export function appendMicBar(bars: MicBar[], p: MicPoint) {
   bars.push({ start: p.time, end: p.time, note: p.note });
 }
 
+export interface LoopRegion {
+  /** Loop start in song seconds. */
+  start: number;
+  /** Loop end in song seconds, or null until B is set. */
+  end: number | null;
+  /** Whether the loop is currently switched on. */
+  enabled: boolean;
+}
+
 export interface RollState {
   analysis: Analysis | null;
   currentTime: number;
@@ -40,6 +49,7 @@ export interface RollState {
   micBars?: MicBar[];
   /** Semitones the guide is shifted by; applied when drawing, not to stored analysis. */
   keyShift?: number;
+  loop?: LoopRegion | null;
 }
 
 const GUTTER = 46;
@@ -202,6 +212,16 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
   ctx.beginPath();
   ctx.rect(gutter, 0, graphW, h);
   ctx.clip();
+
+  // Loop region sits behind the notes so it never hides pitch information.
+  const loop = state.loop;
+  if (loop && loop.end !== null && loop.end > loop.start) {
+    const loopX1 = xOf(loop.start);
+    const loopX2 = xOf(loop.end);
+    ctx.fillStyle = loop.enabled ? 'rgba(240, 138, 28, 0.11)' : 'rgba(232, 234, 237, 0.055)';
+    ctx.fillRect(loopX1, 0, loopX2 - loopX1, h);
+  }
+
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   const barH = Math.max(3, rowH * 0.72);
@@ -275,6 +295,22 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
       prev = p;
     }
     ctx.stroke();
+  }
+
+  if (loop) {
+    const boundary = (x: number, dashed: boolean) => {
+      ctx.save();
+      ctx.strokeStyle = loop.enabled ? 'rgba(240, 138, 28, 0.78)' : 'rgba(232, 234, 237, 0.36)';
+      ctx.lineWidth = 1.5;
+      if (dashed) ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+      ctx.stroke();
+      ctx.restore();
+    };
+    boundary(xOf(loop.start), loop.end === null);
+    if (loop.end !== null && loop.end > loop.start) boundary(xOf(loop.end), false);
   }
   ctx.restore();
 

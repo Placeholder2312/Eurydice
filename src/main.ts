@@ -1,8 +1,10 @@
 import './style.css';
 import {
   createElement as icon,
+  Eraser,
   FastForward,
   FileAudio,
+  Flag,
   FolderOpen,
   Mic,
   MicOff,
@@ -11,6 +13,8 @@ import {
   Pause,
   Plus,
   Play,
+  Repeat,
+  RepeatOff,
   Rewind,
   Save,
   SkipBack,
@@ -49,6 +53,10 @@ const keyDownBtn = $<HTMLButtonElement>('key-down');
 const keyUpBtn = $<HTMLButtonElement>('key-up');
 const keyResetBtn = $<HTMLButtonElement>('key-reset');
 const keyValue = $<HTMLOutputElement>('key-value');
+const loopABtn = $<HTMLButtonElement>('loop-a');
+const loopBBtn = $<HTMLButtonElement>('loop-b');
+const loopToggleBtn = $<HTMLButtonElement>('loop-toggle');
+const loopClearBtn = $<HTMLButtonElement>('loop-clear');
 const presetsBtn = $<HTMLButtonElement>('presets-open');
 const sheet = $('presets');
 const presetsCloseBtn = $<HTMLButtonElement>('presets-close');
@@ -67,6 +75,9 @@ setIconRaw(back5Btn, Rewind);
 setIconRaw(fwd5Btn, FastForward);
 setIconRaw(keyDownBtn, Minus);
 setIconRaw(keyUpBtn, Plus);
+loopABtn.querySelector('.ico')?.append(icon(Flag));
+loopBBtn.querySelector('.ico')?.append(icon(Flag));
+loopClearBtn.querySelector('.ico')?.append(icon(Eraser));
 
 function setIconRaw(btn: HTMLButtonElement, node: IconNode) {
   const holder = btn.querySelector('.ico');
@@ -115,6 +126,16 @@ let backingTrack: StretchTrack | null = null;
 let clockTrack: StretchTrack | null = null;
 let clockSong = 0;
 let clockAt = 0;
+let clockReady = false;
+let clockPrevSample = 0;
+
+let loopA: number | null = null;
+let loopB: number | null = null;
+let loopOn = false;
+let loopEngaged = false;
+let loopRegion: { start: number; end: number } | null = null;
+let loopWrapOffset = 0;
+let loopPassStartCtx = -Infinity;
 
 let micOn = false;
 let micBusy = false;
@@ -306,22 +327,174 @@ function setKeyShift(next: number) {
   if (!playing) requestRender();
 }
 
+function shorterTrackDuration(): number {
+  let limit = Infinity;
+  if (guideBuffer) limit = Math.min(limit, guideBuffer.duration);
+  if (backingBuffer) limit = Math.min(limit, backingBuffer.duration);
+  return Number.isFinite(limit) ? limit : 0;
+}
+
+function effectiveLoopRegion(): { start: number; end: number } | null {
+  if (loopA === null || loopB === null) return null;
+  const start = Math.max(0, Math.min(duration, loopA));
+  const end = Math.min(Math.max(0, Math.min(duration, loopB)), shorterTrackDuration());
+  if (!(end > start)) return null;
+  return { start, end };
+}
+
+function updateLoopAvailability(now = songTime()) {
+  const region = effectiveLoopRegion();
+  const shorter = shorterTrackDuration();
+  loopABtn.disabled = duration <= 0;
+  loopToggleBtn.disabled = region === null && !loopOn;
+  loopClearBtn.disabled = loopA === null && loopB === null && !loopOn;
+  loopBBtn.disabled =
+    loopA === null || now <= loopA + 1e-3 || loopA >= shorter - 1e-3;
+}
+
+function syncLoopControls() {
+  setIconRaw(loopToggleBtn, loopOn ? Repeat : RepeatOff);
+  loopToggleBtn.setAttribute('aria-pressed', String(loopOn));
+  loopToggleBtn.setAttribute('aria-label', loopOn ? 'Turn loop off' : 'Turn loop on');
+  loopToggleBtn.classList.toggle('active', loopOn);
+  loopABtn.classList.toggle('set', loopA !== null);
+  loopBBtn.classList.toggle('set', loopB !== null);
+  updateLoopAvailability();
+}
+
+function resetLoopState() {
+  loopA = null;
+  loopB = null;
+  loopOn = false;
+  loopEngaged = false;
+  loopRegion = null;
+  loopWrapOffset = 0;
+  loopPassStartCtx = -Infinity;
+  syncLoopControls();
+}
+
+function applyLoopChange() {
+  if (!playing || !ctx) return;
+  const region = effectiveLoopRegion();
+  const now = songTime();
+  const shouldEngage = loopOn && region !== null && now <= region.end;
+  const output = Math.max(ctx.currentTime + 0.03, startedAt + 0.02);
+  const wasEngaged = loopEngaged;
+  if (shouldEngage && region) {
+    loopEngaged = true;
+    loopRegion = region;
+    for (const track of [guideTrack, backingTrack]) {
+      if (!track) continue;
+      scheduleTrack(track, { output, loopStart: region.start, loopEnd: region.end });
+    }
+  } else {
+    loopEngaged = false;
+    loopRegion = null;
+    if (wasEngaged) {
+      for (const track of [guideTrack, backingTrack]) {
+        if (!track) continue;
+        scheduleTrack(track, { output, loopStart: 0, loopEnd: 0 });
+      }
+    }
+  }
+}
+
+function setLoopA() {
+  if (duration <= 0) return;
+  loopA = clampTime(songTime());
+  if (loopB !== null && loopB <= loopA) loopB = null;
+  if (effectiveLoopRegion() === null) loopOn = false;
+  syncLoopControls();
+  if (playing) applyLoopChange();
+  requestRender();
+}
+
+function setLoopB() {
+  if (duration <= 0 || loopA === null) return;
+  const pos = clampTime(songTime());
+  if (!(pos > loopA)) return;
+  loopB = pos;
+  if (effectiveLoopRegion() === null) loopOn = false;
+  syncLoopControls();
+  if (playing) applyLoopChange();
+  requestRender();
+}
+
+function toggleLoop() {
+  if (loopOn) {
+    loopOn = false;
+  } else if (effectiveLoopRegion() !== null) {
+    loopOn = true;
+  } else {
+    return;
+  }
+  syncLoopControls();
+  if (playing) applyLoopChange();
+  requestRender();
+}
+
+function clearLoop() {
+  if (loopA === null && loopB === null && !loopOn) return;
+  loopA = null;
+  loopB = null;
+  loopOn = false;
+  syncLoopControls();
+  if (playing) {
+    applyLoopChange();
+  } else {
+    loopEngaged = false;
+    loopRegion = null;
+  }
+  requestRender();
+}
+
 function onNodeTime(track: StretchTrack, value: number) {
   if (!playing || !ctx) return;
   if (track !== clockTrack || track.pending > 0) return;
   const song = value - track.latency;
   if (!Number.isFinite(song)) return;
-  if (ctx.currentTime < startedAt - 0.02) return;
-  // Ignore pre-roll reports and stale schedule echoes before the node has started.
-  if (song < offset - 0.05 || song < clockSong - 0.2) return;
-  clockSong = Math.max(offset, Math.min(duration, song));
+  if (!clockReady) {
+    // Ignore pre-roll reports until playback actually reaches the take offset.
+    if (song < offset - 0.001) return;
+    clockReady = true;
+    clockPrevSample = song;
+    clockSong = Math.max(0, Math.min(duration, song));
+    clockAt = ctx.currentTime;
+    return;
+  }
+  if (song < clockPrevSample - 1e-4) {
+    const region = loopRegion;
+    if (loopEngaged && region) {
+      // A backwards jump is Stretch wrapping at the loop end: start a clean take at A.
+      const length = region.end - region.start;
+      if (length > 0) {
+        loopWrapOffset += length;
+        micPoints = micPoints.filter((p) => p.time < region.start);
+        rebuildMicBars();
+        loopPassStartCtx = ctx.currentTime;
+      }
+      clockPrevSample = song;
+      clockSong = Math.max(0, Math.min(duration, song));
+      clockAt = ctx.currentTime;
+    }
+    return;
+  }
+  clockPrevSample = song;
+  clockSong = Math.max(0, Math.min(duration, song));
   clockAt = ctx.currentTime;
 }
 
 function songTime(): number {
   if (!playing || !ctx) return offset;
   const elapsed = Math.max(0, ctx.currentTime - clockAt);
-  return Math.max(0, Math.min(duration, clockSong + elapsed));
+  let time = clockSong + elapsed;
+  if (loopEngaged && loopRegion) {
+    const length = loopRegion.end - loopRegion.start;
+    if (length > 0 && time >= loopRegion.end) {
+      time = loopRegion.start + ((time - loopRegion.start) % length);
+    }
+  }
+  return Math.max(0, Math.min(duration, time));
 }
 
 function setStatus(text: string) {
@@ -330,13 +503,17 @@ function setStatus(text: string) {
 }
 
 function render() {
+  const now = songTime();
+  const region = effectiveLoopRegion();
   drawRoll(canvas, {
     analysis,
-    currentTime: songTime(),
+    currentTime: now,
     mic: micPoints,
     micBars,
     keyShift: trackSettings.keyShift,
+    loop: loopA === null ? null : { start: loopA, end: region?.end ?? null, enabled: loopOn },
   });
+  updateLoopAvailability(now);
 }
 
 function rebuildMicBars() {
@@ -454,7 +631,19 @@ function startPlayback() {
   startedAt = when;
   playing = true;
   drag = null;
-  const at = offset;
+  let at = offset;
+  const region = effectiveLoopRegion();
+  let engageLoop = false;
+  if (loopOn && region && at <= region.end) {
+    // Starting right on B enters the loop at A; starting past B plays on outside it.
+    if (at >= region.end - 1e-6) at = region.start;
+    engageLoop = true;
+  }
+  if (at !== offset) offset = at;
+  loopEngaged = engageLoop;
+  loopRegion = engageLoop ? region : null;
+  loopWrapOffset = 0;
+  loopPassStartCtx = -Infinity;
   // A new take replaces the stored live frames from its starting point onward.
   if (micPoints.length > 0) {
     micPoints = micPoints.filter((p) => p.time < at);
@@ -463,6 +652,12 @@ function startPlayback() {
   clockTrack = guideTrack ?? backingTrack;
   clockSong = at;
   clockAt = when;
+  clockPrevSample = at;
+  clockReady = false;
+  const loopPoints =
+    engageLoop && region
+      ? { loopStart: region.start, loopEnd: region.end }
+      : { loopStart: 0, loopEnd: 0 };
   for (const [kind, track] of [
     ['guide', guideTrack],
     ['backing', backingTrack],
@@ -474,6 +669,7 @@ function startPlayback() {
       input: at,
       rate: 1,
       semitones: trackSettings.keyShift,
+      ...loopPoints,
       ...formantFor(kind),
     });
   }
@@ -486,6 +682,8 @@ function pause() {
   offset = songTime();
   stopTracks();
   playing = false;
+  loopEngaged = false;
+  loopRegion = null;
   updateControls();
   render();
 }
@@ -494,6 +692,8 @@ function finish() {
   stopTracks();
   playing = false;
   offset = 0;
+  loopEngaged = false;
+  loopRegion = null;
   updateControls();
 }
 
@@ -514,6 +714,7 @@ function stopPlayback() {
   offset = 0;
   micPoints = [];
   micBars = [];
+  resetLoopState();
   updateControls();
 }
 
@@ -522,6 +723,8 @@ function rewind() {
   stopTracks();
   playing = false;
   offset = 0;
+  loopEngaged = false;
+  loopRegion = null;
   updateControls();
   if (wasPlaying) startPlayback();
   else render();
@@ -592,6 +795,10 @@ backingMuteBtn.addEventListener('click', () => {
 keyDownBtn.addEventListener('click', () => setKeyShift(trackSettings.keyShift - 1));
 keyUpBtn.addEventListener('click', () => setKeyShift(trackSettings.keyShift + 1));
 keyResetBtn.addEventListener('click', () => setKeyShift(0));
+loopABtn.addEventListener('click', setLoopA);
+loopBBtn.addEventListener('click', setLoopB);
+loopToggleBtn.addEventListener('click', toggleLoop);
+loopClearBtn.addEventListener('click', clearLoop);
 
 window.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement | null;
@@ -616,8 +823,11 @@ window.addEventListener('keydown', (e) => {
 function onMicMessage(midi: number, t: number) {
   // Frames carry the AudioContext time of the frame centre; ignore frames from before this take.
   if (!playing || !ctx || t < startedAt) return;
+  // A frame from the pass that just wrapped belongs to the discarded take.
+  if (loopEngaged && t < loopPassStartCtx) return;
+  const time = Math.max(0, Math.min(duration, t - startedAt + offset - loopWrapOffset));
   const point: MicPoint = {
-    time: Math.min(duration, t - startedAt + offset),
+    time,
     midi,
     note: Math.round(midi),
   };
@@ -1005,5 +1215,6 @@ canvas.addEventListener('pointercancel', endDrag);
 
 syncMixerControls();
 syncKeyControls();
+syncLoopControls();
 updateControls();
 render();
