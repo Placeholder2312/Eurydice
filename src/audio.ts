@@ -1,17 +1,9 @@
+import { buildBlocks, type NoteBlock, type PitchFrame } from './blocks';
 import { NOTE_MAX, NOTE_MIN, hzToMidi } from './note';
 import { detectPitch } from './pitch';
 
-export interface GuideCurvePoint {
-  time: number;
-  midi: number;
-}
-
-export interface GuideNote {
-  start: number;
-  end: number;
-  midi: number;
-  curve: GuideCurvePoint[];
-}
+export type GuideCurvePoint = PitchFrame;
+export type GuideNote = NoteBlock;
 
 export interface Analysis {
   duration: number;
@@ -45,15 +37,7 @@ export async function analyzeGuide(buffer: AudioBuffer, cancelled?: () => boolea
   const samples = rendered.getChannelData(0);
 
   const hopTime = HOP / SAMPLE_RATE;
-  const notes: GuideNote[] = [];
-  let cur: { start: number; end: number; sum: number; count: number; curve: GuideCurvePoint[] } | null = null;
-
-  const close = () => {
-    if (cur && cur.curve.length >= 3) {
-      notes.push({ start: cur.start, end: cur.end, midi: Math.round(cur.sum / cur.count), curve: cur.curve });
-    }
-    cur = null;
-  };
+  const frames: GuideCurvePoint[] = [];
 
   let pending = 0;
   for (let offset = 0; offset + FRAME <= samples.length; offset += HOP) {
@@ -66,25 +50,9 @@ export async function analyzeGuide(buffer: AudioBuffer, cancelled?: () => boolea
     if (!p || p.clarity < MIN_CLARITY) continue;
     const midi = hzToMidi(p.freq);
     if (midi < NOTE_MIN - 0.5 || midi > NOTE_MAX + 0.5) continue;
-
-    const time = (offset + FRAME / 2) / SAMPLE_RATE;
-    if (!cur || time - cur.end > hopTime * 2.5 || Math.abs(midi - cur.curve[cur.curve.length - 1].midi) > 0.8) {
-      close();
-      cur = {
-        start: time - hopTime / 2,
-        end: time + hopTime / 2,
-        sum: midi,
-        count: 1,
-        curve: [{ time, midi }],
-      };
-    } else {
-      cur.end = time + hopTime / 2;
-      cur.sum += midi;
-      cur.count++;
-      cur.curve.push({ time, midi });
-    }
+    frames.push({ time: (offset + FRAME / 2) / SAMPLE_RATE, midi });
   }
-  close();
 
+  const notes = buildBlocks(frames, hopTime, 3);
   return { duration: buffer.duration, notes };
 }

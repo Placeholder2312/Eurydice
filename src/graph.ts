@@ -1,4 +1,5 @@
 import type { Analysis } from './audio';
+import type { NoteBlock } from './blocks';
 import { MIC_GAP_SECONDS } from './mic';
 import { NOTE_MAX, NOTE_MIN, midiToName } from './note';
 
@@ -11,6 +12,7 @@ export interface RollState {
   analysis: Analysis | null;
   currentTime: number;
   mic?: MicPoint[];
+  micBlocks?: NoteBlock[];
 }
 
 const GUTTER = 46;
@@ -19,6 +21,7 @@ const VISIBLE_SECONDS = 8;
 const TOTAL_SEMITONES = NOTE_MAX - NOTE_MIN + 1;
 const ORANGE = '#f08a1c';
 const CYAN = '#38bdf8';
+const CYAN_BLOCK = 'rgba(56, 189, 248, 0.6)';
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 
 /** Pixels per second of song time, matching the drawing scale. */
@@ -126,46 +129,50 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
   ctx.lineTo(gutter + 0.5, h);
   ctx.stroke();
 
-  // Guide notes (only the visible time window)
+  // Note blocks (guide orange, live mic cyan), only in the visible time window
   ctx.save();
   ctx.beginPath();
   ctx.rect(gutter, 0, graphW, h);
   ctx.clip();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  const notes = state.analysis?.notes ?? [];
-  for (const note of notes) {
-    if (note.start > tMax) break;
-    if (note.end < tMin || note.midi < lo || note.midi > hi) continue;
-
-    const x1 = Math.max(gutter - 4, xOf(note.start));
-    const x2 = Math.min(w + 4, xOf(note.end));
-    const yc = yOf(note.midi);
+  const paintBlocks = (blocks: NoteBlock[], fill: string, line: string, lineWidth: number) => {
     const bh = Math.max(3, rowH * 0.72);
-    ctx.fillStyle = ORANGE;
-    ctx.beginPath();
-    ctx.roundRect(x1, yc - bh / 2, Math.max(1, x2 - x1), bh, Math.min(3, rowH * 0.2));
-    ctx.fill();
+    for (const block of blocks) {
+      if (block.start > tMax) break;
+      if (block.end < tMin || block.midi < lo || block.midi > hi) continue;
 
-    ctx.strokeStyle = '#fff4e0';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    let started = false;
-    for (const p of note.curve) {
-      if (p.time < tMin - 0.2 || p.time > tMax + 0.2) continue;
-      const px = xOf(p.time);
-      const py = yOf(p.midi);
-      if (!started) {
-        ctx.moveTo(px, py);
-        started = true;
-      } else {
-        ctx.lineTo(px, py);
+      const x1 = Math.max(gutter - 4, xOf(block.start));
+      const x2 = Math.min(w + 4, xOf(block.end));
+      const yc = yOf(block.midi);
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.roundRect(x1, yc - bh / 2, Math.max(1, x2 - x1), bh, Math.min(3, rowH * 0.2));
+      ctx.fill();
+
+      ctx.strokeStyle = line;
+      ctx.lineWidth = lineWidth;
+      ctx.beginPath();
+      let started = false;
+      for (const p of block.curve) {
+        if (p.time < tMin - 0.2 || p.time > tMax + 0.2) continue;
+        const px = xOf(p.time);
+        const py = yOf(p.midi);
+        if (!started) {
+          ctx.moveTo(px, py);
+          started = true;
+        } else {
+          ctx.lineTo(px, py);
+        }
       }
+      ctx.stroke();
     }
-    ctx.stroke();
-  }
+  };
 
-  // Live mic overlay
+  paintBlocks(state.analysis?.notes ?? [], ORANGE, '#fff4e0', 2);
+  paintBlocks(state.micBlocks ?? [], CYAN_BLOCK, '#e0f2fe', 2.5);
+
+  // Live mic pitch line (raw detected frames)
   const mic = state.mic ?? [];
   if (mic.length > 0) {
     ctx.strokeStyle = CYAN;
