@@ -17,9 +17,7 @@ import {
   type IconNode,
 } from 'lucide';
 import { analyzeGuide, decodeMp3, type Analysis } from './audio';
-import { buildBlocks, type NoteBlock } from './blocks';
-import { drawRoll, pixelsPerSecond, type MicPoint } from './graph';
-import { MIC_HOP_SECONDS, MIC_MIN_RUN_FRAMES } from './mic';
+import { appendMicBar, drawRoll, pixelsPerSecond, type MicBar, type MicPoint } from './graph';
 import { addPreset, listPresets, removePreset, type Preset } from './presets';
 import pitchWorkletUrl from './pitch-worklet?worker&url';
 
@@ -96,7 +94,7 @@ let micSource: MediaStreamAudioSourceNode | null = null;
 let micNode: AudioWorkletNode | null = null;
 let micMute: GainNode | null = null;
 let micPoints: MicPoint[] = [];
-let micBlocks: NoteBlock[] = [];
+let micBars: MicBar[] = [];
 
 let audioTask: Promise<void> | null = null;
 let playPending = false;
@@ -114,12 +112,12 @@ function setStatus(text: string) {
 }
 
 function render() {
-  drawRoll(canvas, { analysis, currentTime: songTime(), mic: micPoints, micBlocks });
+  drawRoll(canvas, { analysis, currentTime: songTime(), mic: micPoints, micBars });
 }
 
-/** Live blocks reuse the guide's block builder on the stored take frames. */
-function rebuildMicBlocks() {
-  micBlocks = buildBlocks(micPoints, MIC_HOP_SECONDS, MIC_MIN_RUN_FRAMES);
+function rebuildMicBars() {
+  micBars = [];
+  for (const p of micPoints) appendMicBar(micBars, p);
 }
 
 let renderQueued = false;
@@ -177,7 +175,7 @@ function startPlayback() {
   // A new take replaces the stored live frames from its starting point onward.
   if (micPoints.length > 0) {
     micPoints = micPoints.filter((p) => p.time < at);
-    rebuildMicBlocks();
+    rebuildMicBars();
   }
   for (const buffer of [guideBuffer, backingBuffer]) {
     if (!buffer) continue;
@@ -223,7 +221,7 @@ function stopPlayback() {
   playing = false;
   offset = 0;
   micPoints = [];
-  micBlocks = [];
+  micBars = [];
   updateControls();
 }
 
@@ -300,8 +298,13 @@ window.addEventListener('keydown', (e) => {
 function onMicMessage(midi: number, t: number) {
   // Frames carry the AudioContext time of the frame centre; ignore frames from before this take.
   if (!playing || !ctx || t < startedAt) return;
-  micPoints.push({ time: Math.min(duration, t - startedAt + offset), midi });
-  rebuildMicBlocks();
+  const point: MicPoint = {
+    time: Math.min(duration, t - startedAt + offset),
+    midi,
+    note: Math.round(midi),
+  };
+  micPoints.push(point);
+  appendMicBar(micBars, point);
 }
 
 async function startMic() {

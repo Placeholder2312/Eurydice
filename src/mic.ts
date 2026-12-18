@@ -18,11 +18,8 @@ export const MIC_OCTAVE_CONFIRM_SEMITONES = 2;
 /** Accepted frames a voiced run needs before any of them are kept; shorter isolated runs are dropped as blips. */
 export const MIC_MIN_RUN_FRAMES = 3;
 
-/** Gap in song time between kept frames that breaks the live line (~2.5 frame hops). */
+/** Gap in song time between kept frames that breaks the live line and live bars (~2.5 frame hops). */
 export const MIC_GAP_SECONDS = 0.12;
-
-/** Frame hop of the live analysis (~11 kHz worklet rate, 512 samples) used to size live blocks. */
-export const MIC_HOP_SECONDS = 512 / 11025;
 
 export interface KeptFrame {
   midi: number;

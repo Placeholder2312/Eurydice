@@ -6,13 +6,38 @@ import { NOTE_MAX, NOTE_MIN, midiToName } from './note';
 export interface MicPoint {
   time: number;
   midi: number;
+  /** Semitone row assigned once when the frame arrives; never reassigned. */
+  note: number;
+}
+
+export interface MicBar {
+  start: number;
+  end: number;
+  note: number;
+}
+
+/**
+ * Extends the live bars with one stored frame: same note with no gap continues
+ * the growing last bar; a note change ends the previous bar at this frame's
+ * time and starts a new bar in the new row. Earlier bars are left untouched.
+ */
+export function appendMicBar(bars: MicBar[], p: MicPoint) {
+  const last = bars[bars.length - 1];
+  if (last && p.time - last.end <= MIC_GAP_SECONDS) {
+    if (last.note === p.note) {
+      last.end = p.time;
+      return;
+    }
+    if (p.time > last.end) last.end = p.time;
+  }
+  bars.push({ start: p.time, end: p.time, note: p.note });
 }
 
 export interface RollState {
   analysis: Analysis | null;
   currentTime: number;
   mic?: MicPoint[];
-  micBlocks?: NoteBlock[];
+  micBars?: MicBar[];
 }
 
 const GUTTER = 46;
@@ -136,8 +161,9 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
   ctx.clip();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
+  const barH = Math.max(3, rowH * 0.72);
+  const barRadius = Math.min(3, rowH * 0.2);
   const paintBlocks = (blocks: NoteBlock[], fill: string, line: string, lineWidth: number) => {
-    const bh = Math.max(3, rowH * 0.72);
     for (const block of blocks) {
       if (block.start > tMax) break;
       if (block.end < tMin || block.midi < lo || block.midi > hi) continue;
@@ -147,7 +173,7 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
       const yc = yOf(block.midi);
       ctx.fillStyle = fill;
       ctx.beginPath();
-      ctx.roundRect(x1, yc - bh / 2, Math.max(1, x2 - x1), bh, Math.min(3, rowH * 0.2));
+      ctx.roundRect(x1, yc - barH / 2, Math.max(1, x2 - x1), barH, barRadius);
       ctx.fill();
 
       ctx.strokeStyle = line;
@@ -170,7 +196,19 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
   };
 
   paintBlocks(state.analysis?.notes ?? [], ORANGE, '#fff4e0', 2);
-  paintBlocks(state.micBlocks ?? [], CYAN_BLOCK, '#e0f2fe', 2.5);
+
+  // Live mic bars: one rounded bar per frame's stored semitone row, never regrouped.
+  ctx.fillStyle = CYAN_BLOCK;
+  for (const bar of state.micBars ?? []) {
+    if (bar.start > tMax) break;
+    if (bar.end < tMin || bar.note < lo || bar.note > hi) continue;
+    const x1 = Math.max(gutter - 4, xOf(bar.start));
+    const x2 = Math.min(w + 4, xOf(bar.end));
+    const yc = yOf(bar.note);
+    ctx.beginPath();
+    ctx.roundRect(x1, yc - barH / 2, Math.max(1, x2 - x1), barH, barRadius);
+    ctx.fill();
+  }
 
   // Live mic pitch line (raw detected frames)
   const mic = state.mic ?? [];
