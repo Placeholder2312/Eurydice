@@ -60,28 +60,42 @@ header {
 h1 {
   min-width: 0;
   margin: 0 auto 0 0;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
 }
 
 .pill {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   min-height: 48px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--panel-2);
   color: var(--text);
   font-size: 13px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+.pill:hover {
+  border-color: color-mix(in srgb, var(--text) 18%, var(--line));
+}
+
+.pill:active {
+  background: var(--panel);
+}
+
+.pill:focus-visible,
+.pill:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .pill input {
@@ -125,13 +139,28 @@ button {
   position: absolute;
   inset: 0;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px;
-  color: var(--muted);
-  font-size: 14px;
+  gap: 6px;
+  padding: 24px 16px 24px calc(min(46px, 16vw) + 12px);
   text-align: center;
   pointer-events: none;
+}
+
+.hint p {
+  margin: 0;
+}
+
+.hint p:first-child {
+  color: #c7ced8;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.hint-sub {
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .status {
@@ -174,8 +203,20 @@ footer {
   -webkit-tap-highlight-color: transparent;
 }
 
+.icon-btn:hover,
+.btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
 .icon-btn:active {
   background: var(--panel-2);
+}
+
+.icon-btn.play:hover,
+.icon-btn.play:active,
+.icon-btn.mic:hover,
+.icon-btn.mic:active {
+  background: #202833;
 }
 
 .icon-btn:focus-visible {
@@ -224,19 +265,6 @@ footer {
   background: rgba(56, 189, 248, 0.1);
 }
 
-.notice {
-  position: absolute;
-  top: 8px;
-  right: max(10px, env(safe-area-inset-right));
-  padding: 4px 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: rgba(11, 13, 16, 0.82);
-  color: var(--muted);
-  font-size: 11px;
-  pointer-events: none;
-}
-
 .sheet {
   position: fixed;
   left: 50%;
@@ -262,10 +290,9 @@ footer {
 
 .sheet-head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: -0.01em;
 }
 
 .sheet-note {
@@ -332,6 +359,10 @@ footer {
 .btn:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.btn:active:not(:disabled) {
+  background: var(--panel);
 }
 
 .btn:focus-visible {
