@@ -1,4 +1,5 @@
 import type { Analysis } from './audio';
+import { MIC_GAP_SECONDS } from './mic';
 import { NOTE_MAX, NOTE_MIN, midiToName } from './note';
 
 export interface MicPoint {
@@ -176,7 +177,7 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
       const px = xOf(p.time);
       const py = yOf(p.midi);
       const gap = prev ? p.time - prev.time : 0;
-      if (!started || gap > 0.3) {
+      if (!started || gap > MIC_GAP_SECONDS) {
         ctx.moveTo(px, py);
         started = true;
       } else {

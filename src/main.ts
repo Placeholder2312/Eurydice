@@ -285,9 +285,10 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-function onMicMessage(midi: number) {
-  if (!playing) return;
-  micPoints.push({ time: songTime(), midi });
+function onMicMessage(midi: number, t: number) {
+  // Frames carry the AudioContext time of the frame centre; ignore frames from before this take.
+  if (!playing || !ctx || t < startedAt) return;
+  micPoints.push({ time: Math.min(duration, t - startedAt + offset), midi });
 }
 
 async function startMic() {
@@ -336,7 +337,8 @@ async function startMic() {
       const node = new AudioWorkletNode(c, 'pitch-processor');
       const mute = c.createGain();
       mute.gain.value = 0;
-      node.port.onmessage = (e: MessageEvent<{ midi: number }>) => onMicMessage(e.data.midi);
+      node.port.onmessage = (e: MessageEvent<{ midi: number; t: number }>) =>
+        onMicMessage(e.data.midi, e.data.t);
       source.connect(node);
       node.connect(mute);
       mute.connect(c.destination);
