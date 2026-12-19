@@ -787,47 +787,43 @@ footer {
   top: 8px;
   right: 8px;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  min-height: 44px;
-  max-width: 55%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 2px 6px;
+  max-width: calc(100% - 62px);
   padding: 5px 10px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: rgba(11, 13, 16, 0.88);
-  color: var(--text);
-  font: inherit;
-  line-height: 1.25;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
   text-align: right;
   cursor: pointer;
 }
 
+/* Keeps the tap target at 48px while the chip itself stays compact. */
+.key-chip::after {
+  content: '';
+  position: absolute;
+  inset: -12px -8px;
+}
+
+.key-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .key-chip[aria-pressed='true'] {
-  border-color: rgba(240, 138, 28, 0.6);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
 }
 
 .key-chip:disabled {
   cursor: default;
 }
 
-.key-chip-label {
-  color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
 .key-chip-main {
-  font-size: 14px;
+  color: var(--text);
   font-weight: 600;
-}
-
-.key-chip-alt {
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.key-chip-alt:empty {
-  display: none;
 }

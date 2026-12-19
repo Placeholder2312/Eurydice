@@ -536,6 +536,7 @@ function updateKeyChip() {
     keyChipMain.textContent = 'Not enough notes to tell';
     keyChipAlt.textContent = '';
     keyChip.disabled = true;
+    keyChip.removeAttribute('aria-label');
     keyChip.setAttribute('aria-pressed', 'false');
     return;
   }
@@ -543,6 +544,7 @@ function updateKeyChip() {
   keyChip.disabled = false;
   keyChipMain.textContent = keyName(shiftKey(guideKeyEstimate.best, shift));
   keyChipAlt.textContent = `or ${keyName(shiftKey(guideKeyEstimate.runnerUp, shift))}`;
+  keyChip.setAttribute('aria-label', `Scale ${keyChipMain.textContent}, ${keyChipAlt.textContent}. Tap to show or hide it on the graph.`);
   keyChip.setAttribute('aria-pressed', String(scaleHighlight));
 }
 
