@@ -32,16 +32,28 @@ describe('FrameGate', () => {
     expect(mids(g.push(57.5, 0.35))).toEqual([57.5]);
   });
 
-  it('keeps an octave jump once the next frame confirms it', () => {
+  it('keeps a jump only after the new note lasts the minimum run', () => {
     const g = new FrameGate();
     g.push(57, 0.1);
     g.push(57, 0.15);
     g.push(57, 0.2);
     expect(g.push(69, 0.25)).toEqual([]);
-    expect(g.push(69, 0.3)).toEqual([
+    expect(g.push(69, 0.3)).toEqual([]);
+    expect(g.push(69, 0.35)).toEqual([
       { midi: 69, t: 0.25 },
       { midi: 69, t: 0.3 },
+      { midi: 69, t: 0.35 },
     ]);
-    expect(mids(g.push(69, 0.35))).toEqual([69]);
+    expect(mids(g.push(69, 0.4))).toEqual([69]);
+  });
+
+  it('drops a two-frame spike far from the sung note', () => {
+    const g = new FrameGate();
+    g.push(57, 0.1);
+    g.push(57, 0.15);
+    g.push(57, 0.2);
+    expect(g.push(66, 0.25)).toEqual([]);
+    expect(g.push(66, 0.3)).toEqual([]);
+    expect(g.push(57, 0.35)).toEqual([]);
   });
 });

@@ -4,13 +4,13 @@
  */
 
 /** YIN clarity a live frame needs (raised from the detector's 0.5 floor to skip noisy/aperiodic frames). */
-export const MIC_MIN_CLARITY = 0.75;
+export const MIC_MIN_CLARITY = 0.8;
 
 /** Linear RMS floor (~-36 dBFS) below which a live frame counts as silence/background hiss. */
 export const MIC_MIN_RMS = 0.015;
 
-/** Jump from the previous accepted frame (about an octave or more) treated as a possible octave error. */
-export const MIC_OCTAVE_JUMP_SEMITONES = 11;
+/** Jump from the previous accepted frame treated as a possible harmonic/noise spike until confirmed. */
+export const MIC_OCTAVE_JUMP_SEMITONES = 5;
 
 /** The next frame must stay within this many semitones of a jump to confirm it was a real note change. */
 export const MIC_OCTAVE_CONFIRM_SEMITONES = 2;
@@ -51,6 +51,12 @@ export class FrameGate {
       this.pending = null;
       const jumped = this.prev !== null && Math.abs(held.midi - this.prev) >= MIC_OCTAVE_JUMP_SEMITONES;
       if (!jumped || Math.abs(midi - held.midi) <= MIC_OCTAVE_CONFIRM_SEMITONES) {
+        if (jumped) {
+          // A confirmed jump starts a new run that must earn its own minimum length,
+          // so a short spike far from the sung note is never drawn.
+          this.run = [];
+          this.posted = 0;
+        }
         this.accept(held, out);
       }
     }
