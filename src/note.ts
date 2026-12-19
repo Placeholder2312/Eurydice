@@ -21,3 +21,7 @@ export function midiToName(midi: number): string {
   const octave = Math.floor(m / 12) - 1;
   return `${NAMES[pitchClass]}${octave}`;
 }
+
+export function pitchClassName(pitchClass: number): string {
+  return NAMES[((Math.round(pitchClass) % 12) + 12) % 12];
+}

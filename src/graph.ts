@@ -1,6 +1,7 @@
 import type { Analysis } from './audio';
 import type { NoteBlock } from './blocks';
 import { MIC_GAP_SECONDS } from './mic';
+import { SCALE_STEPS, type KeyGuess } from './key';
 import { NOTE_MAX, NOTE_MIN, midiToName } from './note';
 
 export interface MicPoint {
@@ -50,6 +51,8 @@ export interface RollState {
   /** Semitones the guide is shifted by; applied when drawing, not to stored analysis. */
   keyShift?: number;
   loop?: LoopRegion | null;
+  /** Key (already shifted by keyShift) whose scale rows are tinted; null or missing for none. */
+  scale?: KeyGuess | null;
 }
 
 const GUTTER = 46;
@@ -184,6 +187,8 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
   ctx.font = `600 ${fontPx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  const scaleSteps = state.scale ? new Set(SCALE_STEPS[state.scale.mode]) : null;
+  const scaleTonic = state.scale?.tonic ?? 0;
   for (let i = 0; i < span; i++) {
     const midi = hi - i;
     const y = i * rowH;
@@ -191,6 +196,13 @@ export function drawRoll(canvas: HTMLCanvasElement, state: RollState) {
     if (BLACK_KEYS.has(pc) || pc === 0) {
       ctx.fillStyle = pc === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(255,255,255,0.022)';
       ctx.fillRect(gutter, y, graphW, rowH);
+    }
+    if (scaleSteps) {
+      const step = (pc - scaleTonic + 12) % 12;
+      if (scaleSteps.has(step)) {
+        ctx.fillStyle = step === 0 ? 'rgba(240, 138, 28, 0.17)' : 'rgba(240, 138, 28, 0.07)';
+        ctx.fillRect(gutter, y, graphW, rowH);
+      }
     }
     ctx.strokeStyle = pc === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.045)';
     ctx.lineWidth = 1;

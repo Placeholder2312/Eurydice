@@ -17,6 +17,9 @@ const HOP = 512;
 const MIN_CLARITY = 0.6;
 const FRAMES_PER_YIELD = 12;
 
+/** Seconds between consecutive guide pitch frames. */
+export const GUIDE_HOP_SECONDS = HOP / SAMPLE_RATE;
+
 export async function decodeMp3(ctx: BaseAudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
   return ctx.decodeAudioData(data);
 }
@@ -36,7 +39,7 @@ export async function analyzeGuide(buffer: AudioBuffer, cancelled?: () => boolea
   if (cancelled?.()) return null;
   const samples = rendered.getChannelData(0);
 
-  const hopTime = HOP / SAMPLE_RATE;
+  const hopTime = GUIDE_HOP_SECONDS;
   const frames: GuideCurvePoint[] = [];
 
   let pending = 0;

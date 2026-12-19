@@ -27,7 +27,8 @@ import {
   type IconNode,
 } from 'lucide';
 import SignalsmithStretch, { type StretchNode, type StretchSchedule } from 'signalsmith-stretch';
-import { analyzeGuide, decodeMp3, type Analysis } from './audio';
+import { GUIDE_HOP_SECONDS, analyzeGuide, decodeMp3, type Analysis } from './audio';
+import { detectKey, keyName, shiftKey, type KeyEstimate } from './key';
 import { appendMicBar, drawRoll, pixelsPerSecond, type MicBar, type MicPoint } from './graph';
 import { addPreset, listPresets, removePreset, type Preset } from './presets';
 import pitchWorkletUrl from './pitch-worklet?worker&url';
@@ -38,6 +39,9 @@ const canvas = $<HTMLCanvasElement>('roll');
 const stage = $('stage');
 const hint = $('hint');
 const statusEl = $('status');
+const keyChip = $<HTMLButtonElement>('key-chip');
+const keyChipMain = $('key-chip-main');
+const keyChipAlt = $('key-chip-alt');
 const guideInput = $<HTMLInputElement>('guide-input');
 const backingInput = $<HTMLInputElement>('backing-input');
 const guideLabel = $('guide-label');
@@ -103,6 +107,8 @@ function unlockAudio() {
 }
 
 let analysis: Analysis | null = null;
+let guideKeyEstimate: KeyEstimate | null = null;
+let scaleHighlight = readScalePref();
 let guideBuffer: AudioBuffer | null = null;
 let backingBuffer: AudioBuffer | null = null;
 let guideName = '';
@@ -288,6 +294,7 @@ function syncKeyControls() {
   keyDownBtn.disabled = key <= -MAX_KEY_SHIFT;
   keyUpBtn.disabled = key >= MAX_KEY_SHIFT;
   keyResetBtn.disabled = key === 0;
+  updateKeyChip();
 }
 
 function formantFor(kind: 'guide' | 'backing'): Pick<StretchSchedule, 'formantCompensation' | 'formantBaseHz'> {
@@ -508,6 +515,48 @@ function setStatus(text: string) {
   statusEl.hidden = !text;
 }
 
+const SCALE_PREF_KEY = 'eurydice:scale-highlight';
+
+function readScalePref(): boolean {
+  try {
+    return localStorage.getItem(SCALE_PREF_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+/** Shows the estimated key of the guide, transposed by the current key shift. */
+function updateKeyChip() {
+  if (!analysis) {
+    keyChip.hidden = true;
+    return;
+  }
+  keyChip.hidden = false;
+  if (!guideKeyEstimate) {
+    keyChipMain.textContent = 'Not enough notes to tell';
+    keyChipAlt.textContent = '';
+    keyChip.disabled = true;
+    keyChip.setAttribute('aria-pressed', 'false');
+    return;
+  }
+  const shift = trackSettings.keyShift;
+  keyChip.disabled = false;
+  keyChipMain.textContent = keyName(shiftKey(guideKeyEstimate.best, shift));
+  keyChipAlt.textContent = `or ${keyName(shiftKey(guideKeyEstimate.runnerUp, shift))}`;
+  keyChip.setAttribute('aria-pressed', String(scaleHighlight));
+}
+
+keyChip.addEventListener('click', () => {
+  scaleHighlight = !scaleHighlight;
+  try {
+    localStorage.setItem(SCALE_PREF_KEY, scaleHighlight ? 'on' : 'off');
+  } catch {
+    // Per-viewer convenience only.
+  }
+  updateKeyChip();
+  requestRender();
+});
+
 function render() {
   const now = songTime();
   const region = effectiveLoopRegion();
@@ -517,6 +566,7 @@ function render() {
     mic: micPoints,
     micBars,
     keyShift: trackSettings.keyShift,
+    scale: scaleHighlight && guideKeyEstimate ? shiftKey(guideKeyEstimate.best, trackSettings.keyShift) : null,
     loop: loopA === null ? null : { start: loopA, end: region?.end ?? null, enabled: loopOn },
   });
   updateLoopAvailability(now);
@@ -947,6 +997,8 @@ async function setGuide(name: string, blob: Blob) {
   guideTrack = null;
   guideBuffer = null;
   analysis = null;
+  guideKeyEstimate = null;
+  updateKeyChip();
   guideName = '';
   guideBlob = null;
   duration = backingBuffer?.duration ?? 0;
@@ -968,6 +1020,7 @@ async function setGuide(name: string, blob: Blob) {
     guideBuffer = buffer;
     guideTrack = track;
     analysis = result;
+    guideKeyEstimate = detectKey(result.notes, GUIDE_HOP_SECONDS);
     guideName = name;
     guideBlob = blob;
     duration = Math.max(buffer.duration, backingBuffer?.duration ?? 0);
