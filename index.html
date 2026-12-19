@@ -11,9 +11,9 @@
     <div id="app">
       <header>
         <h1>Eurydice</h1>
-        <label class="pill" id="guide-label" title="Vocals-only guide MP3">
-          <span>Guide</span>
-          <input id="guide-input" type="file" accept="audio/*" aria-label="Guide vocals MP3" />
+        <label class="pill" id="guide-label" title="Vocals-only MP3">
+          <span>Vocals</span>
+          <input id="guide-input" type="file" accept="audio/*" aria-label="Vocals MP3" />
         </label>
         <label class="pill" id="backing-label" title="Instrumental backing MP3">
           <span>Backing</span>
@@ -24,13 +24,13 @@
         </button>
       </header>
       <main id="stage">
-        <canvas id="roll" aria-label="Pitch guide graph"></canvas>
+        <canvas id="roll" aria-label="Vocals pitch graph"></canvas>
         <div id="hint" class="hint">
-          <p>Pick a vocals-only Guide MP3 and a Backing track to start.</p>
+          <p>Pick a Vocals MP3 (vocals only) and a Backing track to start.</p>
           <p class="hint-sub">Use headphones so the mic only hears you.</p>
         </div>
         <div id="status" class="status" role="status" hidden></div>
-        <button id="key-chip" class="key-chip" type="button" hidden aria-pressed="true" title="Scale of the guide, estimated from its notes. Tap to show or hide it on the graph.">
+        <button id="key-chip" class="key-chip" type="button" hidden aria-pressed="true" title="Scale of the vocals, estimated from its notes. Tap to show or hide it on the graph.">
           <span>Scale</span>
           <span id="key-chip-main" class="key-chip-main"></span>
           <span id="key-chip-alt"></span>
@@ -40,12 +40,12 @@
         <div id="more-controls" class="more-controls" hidden>
           <div class="mixer">
             <div class="mixer-track guide">
-              <button id="guide-mute" class="mixer-mute" type="button" aria-label="Mute guide" aria-pressed="false">
+              <button id="guide-mute" class="mixer-mute" type="button" aria-label="Mute vocals" aria-pressed="false">
                 <span class="ico"></span>
               </button>
               <label class="mixer-level">
-                <span class="mixer-name">Guide</span>
-                <input id="guide-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Guide volume" />
+                <span class="mixer-name">Vocals</span>
+                <input id="guide-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Vocals volume" />
               </label>
             </div>
             <div class="mixer-track backing">

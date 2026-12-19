@@ -282,7 +282,7 @@ function syncMixerControls() {
   setIconRaw(backingMuteBtn, trackSettings.backingMuted ? VolumeX : Volume2);
   guideMuteBtn.setAttribute('aria-pressed', String(trackSettings.guideMuted));
   backingMuteBtn.setAttribute('aria-pressed', String(trackSettings.backingMuted));
-  guideMuteBtn.setAttribute('aria-label', trackSettings.guideMuted ? 'Unmute guide' : 'Mute guide');
+  guideMuteBtn.setAttribute('aria-label', trackSettings.guideMuted ? 'Unmute vocals' : 'Mute vocals');
   backingMuteBtn.setAttribute('aria-label', trackSettings.backingMuted ? 'Unmute backing' : 'Mute backing');
   guideMuteBtn.classList.toggle('muted', trackSettings.guideMuted);
   backingMuteBtn.classList.toggle('muted', trackSettings.backingMuted);
@@ -795,7 +795,7 @@ async function togglePlay() {
   }
   if (playPending) return;
   if (!guideBuffer && !backingBuffer && !audioTask) {
-    setStatus('Pick a guide MP3 first.');
+    setStatus('Pick a Vocals MP3 first.');
     return;
   }
   playPending = true;
@@ -810,7 +810,7 @@ async function togglePlay() {
     await resuming;
     if (playing) return;
     if (!guideBuffer && !backingBuffer) {
-      setStatus('Pick a guide MP3 first.');
+      setStatus('Pick a Vocals MP3 first.');
       return;
     }
     startPlayback();
@@ -1186,7 +1186,7 @@ async function savePreset() {
     return;
   }
   if (!guideBlob || !backingBlob) {
-    presetMessage('Load a guide MP3 and a backing MP3 first.');
+    presetMessage('Load a Vocals MP3 and a backing MP3 first.');
     return;
   }
   presetSaveBtn.disabled = true;
